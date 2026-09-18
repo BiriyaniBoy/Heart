@@ -1,7 +1,16 @@
 import { Router } from "express";
-import { getSection, updateSection, projects, updateProjectImage } from "../controllers/projectsController.js";
+import {
+  getSection,
+  updateSection,
+  projects,
+  updateProjectImage,
+  updateProjectModalImage,
+  deleteProjectModalImage,
+  updateProjectModalVideo,
+  deleteProjectModalVideo,
+} from "../controllers/projectsController.js";
 import { protect } from "../middleware/auth.js";
-import { uploadImage } from "../middleware/upload.js";
+import { uploadImage, uploadVideo } from "../middleware/upload.js";
 
 const router = Router();
 
@@ -14,5 +23,9 @@ router.post("/", protect, projects.create);
 router.put("/:id", protect, projects.update);
 router.delete("/:id", protect, projects.remove);
 router.put("/:id/image", protect, uploadImage, updateProjectImage);
+router.put("/:id/modal-image", protect, uploadImage, updateProjectModalImage);
+router.delete("/:id/modal-image", protect, deleteProjectModalImage);
+router.put("/:id/modal-video", protect, uploadVideo, updateProjectModalVideo);
+router.delete("/:id/modal-video", protect, deleteProjectModalVideo);
 
 export default router;

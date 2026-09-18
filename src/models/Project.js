@@ -41,6 +41,20 @@ const projectSchema = new Schema(
       url: { type: String, default: null },
       publicId: { type: String, default: null },
     },
+    // Content shown inside the project detail modal (image/video toggle).
+    // Independent from `image`/`name`/`description` above, which are the
+    // card's own thumbnail/title/blurb — modalTitle/modalDescription fall
+    // back to those on the frontend when left blank.
+    modalImage: {
+      url: { type: String, default: null },
+      publicId: { type: String, default: null },
+    },
+    modalVideo: {
+      url: { type: String, default: null },
+      publicId: { type: String, default: null },
+    },
+    modalTitle: { type: String, default: "" },
+    modalDescription: { type: String, default: "" },
     order: { type: Number, default: 0 },
   },
   { timestamps: true }
