@@ -3,7 +3,9 @@ import { ApiError } from "./ApiError.js";
 
 /**
  * Streams a buffer (from multer's memory storage) to Cloudinary — no temp
- * files on disk. Returns `{ url, publicId }`, ready to store on a document.
+ * files on disk. Returns `{ url, publicId, width, height }` (width/height
+ * are Cloudinary's detected pixel dimensions — undefined for non-image/video
+ * resource types like the resume PDF), ready to store on a document.
  */
 export function uploadBufferToCloudinary(buffer, { folder, resourceType = "image" }) {
   if (!isCloudinaryConfigured) {
@@ -18,7 +20,7 @@ export function uploadBufferToCloudinary(buffer, { folder, resourceType = "image
       { folder, resource_type: resourceType, overwrite: true },
       (err, result) => {
         if (err) return reject(err);
-        resolve({ url: result.secure_url, publicId: result.public_id });
+        resolve({ url: result.secure_url, publicId: result.public_id, width: result.width, height: result.height });
       }
     );
     stream.end(buffer);

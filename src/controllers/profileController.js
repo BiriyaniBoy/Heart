@@ -1,6 +1,7 @@
 import { Profile } from "../models/Profile.js";
 import { createSingletonController } from "../utils/singletonFactory.js";
 import { uploadBufferToCloudinary, deleteFromCloudinary } from "../utils/cloudinaryUpload.js";
+import { notifyPortfolioRevalidate } from "../utils/notifyPortfolio.js";
 import { ApiError } from "../utils/ApiError.js";
 
 export const { get: getProfile, update: updateProfile } = createSingletonController(Profile);
@@ -38,6 +39,7 @@ export async function updateAvatar(req, res) {
   await doc.save();
 
   await deleteFromCloudinary(previousPublicId);
+  notifyPortfolioRevalidate();
   res.json({ success: true, data: doc });
 }
 
@@ -54,6 +56,7 @@ export async function updateAvatarPosition(req, res) {
 
   doc.avatar = { ...doc.avatar.toObject(), position: { x, y } };
   await doc.save();
+  notifyPortfolioRevalidate();
   res.json({ success: true, data: doc });
 }
 
@@ -68,5 +71,6 @@ export async function deleteAvatar(req, res) {
   doc.avatar = { url: DEFAULT_AVATAR_URL, publicId: null, alt: doc.name, position: { x: 50, y: 50 } };
   await doc.save();
 
+  notifyPortfolioRevalidate();
   res.json({ success: true, data: doc });
 }

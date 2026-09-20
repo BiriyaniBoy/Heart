@@ -1,6 +1,7 @@
 import { Resume } from "../models/Resume.js";
 import { createSingletonController } from "../utils/singletonFactory.js";
 import { uploadBufferToCloudinary, deleteFromCloudinary } from "../utils/cloudinaryUpload.js";
+import { notifyPortfolioRevalidate } from "../utils/notifyPortfolio.js";
 import { ApiError } from "../utils/ApiError.js";
 
 export const { get: getResume, update: updateResume } = createSingletonController(Resume);
@@ -28,5 +29,6 @@ export async function updateResumeFile(req, res) {
   await doc.save();
 
   await deleteFromCloudinary(previousPublicId, "raw");
+  notifyPortfolioRevalidate();
   res.json({ success: true, data: doc });
 }

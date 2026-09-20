@@ -1,4 +1,5 @@
 import { sanitizeBody } from "./sanitizeBody.js";
+import { notifyPortfolioRevalidate } from "./notifyPortfolio.js";
 
 /**
  * Fetches the one document for a singleton section, creating it with
@@ -32,6 +33,7 @@ export function createSingletonController(Model, defaults = {}) {
       if (!doc) doc = new Model(defaults);
       doc.set(sanitizeBody(req.body));
       await doc.save();
+      notifyPortfolioRevalidate();
       res.json({ success: true, data: doc });
     },
   };

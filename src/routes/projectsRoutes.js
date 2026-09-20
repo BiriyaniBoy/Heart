@@ -4,6 +4,7 @@ import {
   updateSection,
   projects,
   updateProjectImage,
+  deleteProjectImage,
   updateProjectModalImage,
   deleteProjectModalImage,
   updateProjectModalVideo,
@@ -23,6 +24,7 @@ router.post("/", protect, projects.create);
 router.put("/:id", protect, projects.update);
 router.delete("/:id", protect, projects.remove);
 router.put("/:id/image", protect, uploadImage, updateProjectImage);
+router.delete("/:id/image", protect, deleteProjectImage);
 router.put("/:id/modal-image", protect, uploadImage, updateProjectModalImage);
 router.delete("/:id/modal-image", protect, deleteProjectModalImage);
 router.put("/:id/modal-video", protect, uploadVideo, updateProjectModalVideo);

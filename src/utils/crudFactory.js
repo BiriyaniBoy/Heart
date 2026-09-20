@@ -1,5 +1,6 @@
 import { ApiError } from "./ApiError.js";
 import { sanitizeBody } from "./sanitizeBody.js";
+import { notifyPortfolioRevalidate } from "./notifyPortfolio.js";
 
 /**
  * Standard REST CRUD for a top-level collection (e.g. Company, Experience,
@@ -22,6 +23,7 @@ export function createCrudController(Model, { sortField = "order" } = {}) {
 
     create: async (req, res) => {
       const doc = await Model.create(sanitizeBody(req.body));
+      notifyPortfolioRevalidate();
       res.status(201).json({ success: true, data: doc });
     },
 
@@ -31,12 +33,14 @@ export function createCrudController(Model, { sortField = "order" } = {}) {
         runValidators: true,
       });
       if (!doc) throw new ApiError(404, "Not found");
+      notifyPortfolioRevalidate();
       res.json({ success: true, data: doc });
     },
 
     remove: async (req, res) => {
       const doc = await Model.findByIdAndDelete(req.params.id);
       if (!doc) throw new ApiError(404, "Not found");
+      notifyPortfolioRevalidate();
       res.json({ success: true, data: doc });
     },
   };

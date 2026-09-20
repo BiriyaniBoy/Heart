@@ -36,10 +36,14 @@ const projectSchema = new Schema(
     meta: { type: String, default: "" },
     links: { type: linksSchema, default: () => ({}) },
     // Optional Cloudinary screenshot — falls back to the CSS device mock
-    // on the frontend when absent.
+    // on the frontend when absent. width/height are the source image's
+    // real pixel dimensions, so the card can size itself to the image's
+    // natural aspect ratio instead of cropping or letterboxing it.
     image: {
       url: { type: String, default: null },
       publicId: { type: String, default: null },
+      width: { type: Number, default: null },
+      height: { type: Number, default: null },
     },
     // Content shown inside the project detail modal (image/video toggle).
     // Independent from `image`/`name`/`description` above, which are the
