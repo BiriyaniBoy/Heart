@@ -1,4 +1,4 @@
-import { getDb } from "../config/firebaseAdmin.js";
+import { getDb, describeFirebaseConfig } from "../config/firebaseAdmin.js";
 import { buildAnalytics } from "../utils/analyticsAggregate.js";
 import { ApiError } from "../utils/ApiError.js";
 import { checkForNewMessages } from "../services/messageNotifier.js";
@@ -10,6 +10,29 @@ import { checkForNewMessages } from "../services/messageNotifier.js";
  * app now, optionally the admin website later) gets identical data from
  * one place, behind the normal single-session `protect` middleware.
  */
+
+/**
+ * Public, secret-free Firebase connectivity check: `GET /api/health/firebase`.
+ * Makes one tiny Firestore read and reports ok, or the reason it failed —
+ * so a misconfigured hosting environment can be diagnosed without logging in.
+ * Email addresses in error text are redacted.
+ */
+export async function firebaseHealth(req, res) {
+  const config = describeFirebaseConfig();
+  const started = Date.now();
+  try {
+    await getDb().collection("stats").doc("summary").get();
+    res.json({ success: true, data: { ...config, firestore: "ok", ms: Date.now() - started } });
+  } catch (err) {
+    const message = String(err?.message || "Unknown error").replace(/[\w.+-]+@[\w.-]+\.\w+/g, "[email]");
+    res.status(err?.statusCode === 503 ? 503 : 502).json({
+      success: false,
+      code: err?.code && typeof err.code === "string" ? err.code : "FIREBASE_ERROR",
+      message,
+      data: { ...config, firestore: "error" },
+    });
+  }
+}
 
 /** Firestore Timestamps don't serialize usefully as JSON — normalize to ISO. */
 const iso = (ts) => ts?.toDate?.().toISOString() ?? null;

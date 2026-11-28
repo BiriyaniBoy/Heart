@@ -2,6 +2,7 @@ import "dotenv/config";
 import app from "./app.js";
 import { connectDB } from "./config/db.js";
 import { startMessageWatcher } from "./services/messageNotifier.js";
+import { describeFirebaseConfig } from "./config/firebaseAdmin.js";
 
 const PORT = process.env.PORT || 5000;
 
@@ -19,6 +20,9 @@ async function start() {
   const server = app.listen(PORT, () => {
     console.log(`[server] listening on port ${PORT} (${process.env.NODE_ENV || "development"})`);
   });
+
+  // Non-secret summary so a misconfigured FIREBASE_* env is obvious in the host's logs.
+  console.log("[firebase] config:", JSON.stringify(describeFirebaseConfig()));
 
   // New-contact-message push notifications for the RUDRA app (no-op until
   // FIREBASE_* credentials are configured).

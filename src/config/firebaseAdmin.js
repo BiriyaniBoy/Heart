@@ -14,9 +14,39 @@ import { ApiError } from "../utils/ApiError.js";
  * Used for: reading/deleting engagement data (`/api/engagement/*`) and
  * sending FCM push notifications to the RUDRA app.
  */
-export const isFirebaseConfigured = Boolean(
-  process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY
-);
+
+/**
+ * Hosting dashboards (Render, etc.) make it easy to paste env values in a
+ * slightly wrong shape — most often the private key copied from a `.env`
+ * file *with* its surrounding quotes, or with its line breaks as literal
+ * "\n". Normalize all of that so a correct key always parses.
+ */
+const unquote = (value) => {
+  let v = (value || "").trim();
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1).trim();
+  return v;
+};
+
+const projectId = unquote(process.env.FIREBASE_PROJECT_ID);
+const clientEmail = unquote(process.env.FIREBASE_CLIENT_EMAIL);
+const privateKey = unquote(process.env.FIREBASE_PRIVATE_KEY)
+  .replace(/\\r/g, "")
+  .replace(/\\n/g, "\n")
+  .replace(/\r\n/g, "\n");
+
+export const isFirebaseConfigured = Boolean(projectId && clientEmail && privateKey);
+
+/** Non-secret facts about the configured credentials, for the health check and startup log. */
+export function describeFirebaseConfig() {
+  return {
+    configured: isFirebaseConfigured,
+    projectId: projectId || null,
+    clientEmailSet: Boolean(clientEmail),
+    privateKeyLooksValid: privateKey.includes("-----BEGIN PRIVATE KEY-----") && privateKey.includes("-----END PRIVATE KEY-----"),
+  };
+}
+
+let initError = null;
 
 function getAdminApp() {
   if (!isFirebaseConfigured) {
@@ -27,15 +57,19 @@ function getAdminApp() {
     );
   }
   if (getApps().length) return getApps()[0];
+  if (initError) throw initError;
 
-  return initializeApp({
-    credential: cert({
-      projectId: process.env.FIREBASE_PROJECT_ID,
-      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-      // Env vars can't hold real newlines; service-account keys arrive with literal "\n".
-      privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n"),
-    }),
-  });
+  try {
+    return initializeApp({ credential: cert({ projectId, clientEmail, privateKey }) });
+  } catch (err) {
+    console.error("[firebase] credential init failed:", err.message);
+    initError = new ApiError(
+      500,
+      `Firebase credentials are invalid: ${err.message}. Re-paste FIREBASE_PRIVATE_KEY (the whole key, BEGIN…END) and FIREBASE_CLIENT_EMAIL from the service account.`,
+      "FIREBASE_CREDENTIALS_INVALID"
+    );
+    throw initError;
+  }
 }
 
 export const getDb = () => getFirestore(getAdminApp());

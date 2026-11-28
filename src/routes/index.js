@@ -16,10 +16,12 @@ import settingsRoutes from "./settingsRoutes.js";
 import engagementRoutes from "./engagementRoutes.js";
 import notificationsRoutes from "./notificationsRoutes.js";
 import { getPortfolio } from "../controllers/portfolioController.js";
+import { firebaseHealth } from "../controllers/engagementController.js";
 
 const router = Router();
 
 router.get("/portfolio", getPortfolio);
+router.get("/health/firebase", firebaseHealth);
 
 router.use("/auth", authRoutes);
 router.use("/profile", profileRoutes);

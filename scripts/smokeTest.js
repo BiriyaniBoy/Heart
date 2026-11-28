@@ -365,6 +365,13 @@ async function run() {
     const body = await res.json();
     assert(res.status === 503 && body.code === "FIREBASE_NOT_CONFIGURED", "engagement without Firebase creds -> 503 FIREBASE_NOT_CONFIGURED");
 
+    const health = await fetch(api("/health/firebase"));
+    const healthBody = await health.json();
+    assert(
+      health.status === 503 && healthBody.code === "FIREBASE_NOT_CONFIGURED" && healthBody.data?.configured === false,
+      "public /api/health/firebase reports not-configured without leaking secrets"
+    );
+
     const ping = await fetch(api("/engagement/messages/check"), {
       method: "POST",
       headers: { origin: "https://some-other-site.example" },
