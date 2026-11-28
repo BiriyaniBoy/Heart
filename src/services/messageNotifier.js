@@ -6,6 +6,8 @@ import { sendToAllDevices, CHANNELS } from "./pushService.js";
 const INITIAL_LOOKBACK_MS = 10 * 60 * 1000;
 /** More new threads than this in one check → one summary push instead of a burst. */
 const MAX_INDIVIDUAL_PUSHES = 3;
+/** All message notifications share one Android group so they stack like a chat app's. */
+const MESSAGE_GROUP = "rudra-messages";
 
 const truncate = (text = "", max = 180) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
@@ -65,11 +67,13 @@ async function runCheck() {
 
   if (threads.length > MAX_INDIVIDUAL_PUSHES) {
     await sendToAllDevices({
-      title: `${threads.length} new conversations`,
-      message: threads.map((t) => t.name || t.email || t.id).join(", "),
+      title: "New portfolio messages",
+      message: `${threads.length} new conversations: ${threads.map((t) => t.name || t.email || t.id).join(", ")}`,
       data: { type: "messages" },
       channelId: CHANNELS.messages,
       tag: "messages-summary",
+      subtitle: "Portfolio messages",
+      group: MESSAGE_GROUP,
     });
     return { threads: threads.length };
   }
@@ -81,13 +85,20 @@ async function runCheck() {
     const newCount = Math.max(1, entries.filter((m) => new Date(m.sentAt) > since).length);
     const latest = entries[entries.length - 1];
     const sender = thread.name || thread.email || thread.id;
+    const topic = latest?.engagementType ? ` · ${latest.engagementType}` : "";
 
+    // WhatsApp-style: sender as the title, their words as the text (expands
+    // to the full message), one notification per sender that updates in
+    // place as more arrive, all stacked in one group.
     await sendToAllDevices({
-      title: newCount > 1 ? `${newCount} new messages from ${sender}` : `New message from ${sender}`,
-      message: truncate(latest?.text || "Open RUDRA to read it."),
-      data: { type: "message", threadId: thread.id },
+      title: newCount > 1 ? `${sender} (${newCount} messages)` : sender,
+      message: truncate(latest?.text || "Open RUDRA to read it.", 600),
+      data: { type: "message", threadId: thread.id, email: thread.email || thread.id },
       channelId: CHANNELS.messages,
       tag: `message-${thread.id}`,
+      subtitle: `Portfolio message${topic}`,
+      categoryId: "message",
+      group: MESSAGE_GROUP,
     });
   }
 

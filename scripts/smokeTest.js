@@ -348,10 +348,24 @@ async function run() {
     });
     assert(bad.status === 400, "device registration with bad platform -> 400");
 
+    // Latest phone wins: phone B registering removes phone A.
+    const phoneB = "fake-fcm-token-PHONE-B-0123456789";
+    const regB = await fetch(api("/notifications/devices"), {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ token: phoneB, platform: "android", deviceName: "Phone B" }),
+    });
+    const regBBody = await regB.json();
+    const remaining = await PushDevice.find({}, { token: 1 }).lean();
+    assert(
+      regB.status === 201 && regBBody.data.replacedDevices === 1 && remaining.length === 1 && remaining[0].token === phoneB,
+      "registering a new phone replaces the previous phone (only the latest receives push)"
+    );
+
     const unreg = await fetch(api("/notifications/devices"), {
       method: "DELETE",
       headers: authHeaders,
-      body: JSON.stringify({ token: fakeToken }),
+      body: JSON.stringify({ token: phoneB }),
     });
     assert(unreg.status === 200 && (await PushDevice.countDocuments()) === 0, "DELETE /api/notifications/devices removes it");
   }
@@ -410,6 +424,13 @@ async function run() {
       body: JSON.stringify({ tag: "T", value: "1", label: "L" }),
     });
     assert(webWrite.status === 401, "replaced session cannot write either");
+
+    const staleRegister = await fetch(api("/notifications/devices"), {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ token: "fake-fcm-token-OLD-PHONE-0123456789", platform: "android" }),
+    });
+    assert(staleRegister.status === 401, "a replaced session cannot register for push (old phone can't take notifications back)");
 
     const mobileMe = await me(mobileToken);
     const mobileMeBody = await mobileMe.json();

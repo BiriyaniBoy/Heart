@@ -19,11 +19,25 @@ const isStaleTokenError = (error) => {
  *   data.body     -> JSON *string*, surfaced to JS as `notification.request.content.data`
  *   data.channelId-> Android channel
  *   data.tag      -> notification id (same tag replaces the previous one in the tray)
+ *   data.subtitle -> small "sub text" next to the app name (e.g. "Portfolio message")
+ *   data.categoryId -> action buttons registered by the app ("message": Open chat / Reply by email)
+ *   data.threadIdentifier -> Android group key, so several messages stack together
+ * Long text is shown expandable (BigTextStyle) automatically by the app.
  * Data-only + high priority means the app's own notification service always
  * handles it — foreground, background or killed — so taps/deep links behave
  * identically in every state.
  */
-function buildMessage({ title, message, data = {}, channelId = CHANNELS.general, tag, color = "#8B5CF6" }) {
+function buildMessage({
+  title,
+  message,
+  data = {},
+  channelId = CHANNELS.general,
+  tag,
+  subtitle,
+  categoryId,
+  group,
+  color = "#8B5CF6",
+}) {
   const payload = {
     title,
     message,
@@ -32,7 +46,13 @@ function buildMessage({ title, message, data = {}, channelId = CHANNELS.general,
     color,
   };
   if (tag) payload.tag = tag;
-  return { data: payload, android: { priority: "high" } };
+  if (subtitle) payload.subtitle = subtitle;
+  if (categoryId) payload.categoryId = categoryId;
+  if (group) payload.threadIdentifier = group;
+  // FCM delivers high-priority data messages immediately (also from Doze), and
+  // drops them after an hour if the phone stays offline — a stale "new
+  // message" alert is worse than none, the Messages screen has everything.
+  return { data: payload, android: { priority: "high", ttl: 60 * 60 * 1000 } };
 }
 
 /**
