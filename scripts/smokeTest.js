@@ -31,6 +31,10 @@ async function run() {
   delete process.env.CLOUDINARY_CLOUD_NAME;
   delete process.env.CLOUDINARY_API_KEY;
   delete process.env.CLOUDINARY_API_SECRET;
+  // Same idea for Firebase: exercise the "not configured" path, never a real project.
+  delete process.env.FIREBASE_PROJECT_ID;
+  delete process.env.FIREBASE_CLIENT_EMAIL;
+  delete process.env.FIREBASE_PRIVATE_KEY;
 
   const { connectDB } = await import("../src/config/db.js");
   await connectDB(process.env.MONGO_URI);
@@ -316,6 +320,118 @@ async function run() {
       resDelBg.status === 200 && delBgBody.data.adminHomeBackground.url === null && delBgBody.data.adminHomeBackground.overlayOpacity === 35,
       "DELETE /api/settings/background clears the image but keeps the tuned opacity"
     );
+  }
+
+  // --- push device registration (needs a live session; runs before the
+  // session tests below replace `token`) ---
+  {
+    const fakeToken = "fake-fcm-token-0123456789abcdef";
+    const reg = await fetch(api("/notifications/devices"), {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ token: fakeToken, platform: "android", deviceName: "Smoke Phone" }),
+    });
+    assert(reg.status === 201, "POST /api/notifications/devices -> 201");
+
+    const again = await fetch(api("/notifications/devices"), {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ token: fakeToken, platform: "android", deviceName: "Smoke Phone 2" }),
+    });
+    const { PushDevice } = await import("../src/models/PushDevice.js");
+    assert(again.status === 201 && (await PushDevice.countDocuments()) === 1, "re-registering the same token upserts (no duplicate)");
+
+    const bad = await fetch(api("/notifications/devices"), {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ token: fakeToken, platform: "windows" }),
+    });
+    assert(bad.status === 400, "device registration with bad platform -> 400");
+
+    const unreg = await fetch(api("/notifications/devices"), {
+      method: "DELETE",
+      headers: authHeaders,
+      body: JSON.stringify({ token: fakeToken }),
+    });
+    assert(unreg.status === 200 && (await PushDevice.countDocuments()) === 0, "DELETE /api/notifications/devices removes it");
+  }
+
+  // --- engagement (Firestore) endpoints: protected, and a clear 503 until Firebase is configured ---
+  {
+    const unauth = await fetch(api("/engagement/messages"));
+    assert(unauth.status === 401, "GET /api/engagement/messages without auth -> 401");
+
+    const res = await fetch(api("/engagement/analytics"), { headers: authHeaders });
+    const body = await res.json();
+    assert(res.status === 503 && body.code === "FIREBASE_NOT_CONFIGURED", "engagement without Firebase creds -> 503 FIREBASE_NOT_CONFIGURED");
+
+    const ping = await fetch(api("/engagement/messages/check"), {
+      method: "POST",
+      headers: { origin: "https://some-other-site.example" },
+    });
+    assert(
+      ping.status === 202 && ping.headers.get("access-control-allow-origin") === "*",
+      "public new-message ping -> 202 from any origin"
+    );
+  }
+
+  // --- single active session across web + mobile ---
+  {
+    const login = (platform) =>
+      fetch(api("/auth/login"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "smoke@test.local", password: "SmokePass123!", ...(platform ? { platform } : {}) }),
+      });
+    const me = (t, extra = {}) => fetch(api("/auth/me"), { headers: { authorization: `Bearer ${t}`, ...extra } });
+
+    const badPlatform = await login("desktop");
+    assert(badPlatform.status === 400, "login with unknown platform -> 400");
+
+    // `token` is the web session from the login above; now sign in on mobile.
+    const mobileRes = await login("mobile");
+    const mobileToken = (await mobileRes.json()).data.token;
+    assert(mobileRes.status === 200 && Boolean(mobileToken), "mobile login -> 200 + token");
+
+    const webAfter = await me(token);
+    const webAfterBody = await webAfter.json();
+    assert(webAfter.status === 401 && webAfterBody.code === "SESSION_REPLACED", "web token after mobile login -> 401 SESSION_REPLACED");
+
+    const webWrite = await fetch(api("/stats/items"), {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ tag: "T", value: "1", label: "L" }),
+    });
+    assert(webWrite.status === 401, "replaced session cannot write either");
+
+    const mobileMe = await me(mobileToken);
+    const mobileMeBody = await mobileMe.json();
+    assert(mobileMe.status === 200 && mobileMeBody.data.session.platform === "mobile", "mobile token is the active session");
+
+    const bearerWins = await me(mobileToken, { cookie: sessionCookie });
+    assert(bearerWins.status === 200, "fresh Bearer token wins over a stale cookie");
+
+    const jwt = (await import("jsonwebtoken")).default;
+    const admin = await Admin.findOne({ email: "smoke@test.local" });
+    const legacy = jwt.sign({ sub: String(admin._id) }, process.env.JWT_SECRET, { expiresIn: "1h" });
+    const legacyRes = await me(legacy);
+    assert(legacyRes.status === 401 && (await legacyRes.json()).code === "SESSION_INVALID", "pre-session token (no sid) -> 401 SESSION_INVALID");
+
+    // A stale client logging out must not end the newer session.
+    await fetch(api("/auth/logout"), { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    assert((await me(mobileToken)).status === 200, "logout from a replaced session leaves the active one alone");
+
+    // Web signs back in -> mobile is replaced (scenario B).
+    const webAgain = await login();
+    const webToken2 = (await webAgain.json()).data.token;
+    const mobileAfter = await me(mobileToken);
+    assert(mobileAfter.status === 401 && (await mobileAfter.json()).code === "SESSION_REPLACED", "mobile token after web login -> 401 SESSION_REPLACED");
+
+    // Real logout revokes server-side.
+    const out = await fetch(api("/auth/logout"), { method: "POST", headers: { authorization: `Bearer ${webToken2}` } });
+    assert(out.status === 200, "POST /api/auth/logout -> 200");
+    const afterLogout = await me(webToken2);
+    assert(afterLogout.status === 401 && (await afterLogout.json()).code === "SESSION_ENDED", "token after logout -> 401 SESSION_ENDED");
   }
 
   // --- shutdown ---

@@ -13,6 +13,8 @@ import contactRoutes from "./contactRoutes.js";
 import socialRoutes from "./socialRoutes.js";
 import footerRoutes from "./footerRoutes.js";
 import settingsRoutes from "./settingsRoutes.js";
+import engagementRoutes from "./engagementRoutes.js";
+import notificationsRoutes from "./notificationsRoutes.js";
 import { getPortfolio } from "../controllers/portfolioController.js";
 
 const router = Router();
@@ -33,5 +35,7 @@ router.use("/contact", contactRoutes);
 router.use("/social", socialRoutes);
 router.use("/footer", footerRoutes);
 router.use("/settings", settingsRoutes);
+router.use("/engagement", engagementRoutes);
+router.use("/notifications", notificationsRoutes);
 
 export default router;

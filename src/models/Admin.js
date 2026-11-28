@@ -12,6 +12,22 @@ const adminSchema = new mongoose.Schema(
       trim: true,
     },
     passwordHash: { type: String, required: true, select: false },
+    // Single active session across every client (admin website + RUDRA
+    // mobile app). Each login replaces this, and `protect` rejects any
+    // token whose `sid` claim doesn't match — so logging in on one
+    // platform invalidates the other one server-side, not just in the UI.
+    // Absent = nobody is signed in (after logout).
+    activeSession: {
+      type: new mongoose.Schema(
+        {
+          sid: { type: String, required: true },
+          platform: { type: String, enum: ["web", "mobile"], default: "web" },
+          startedAt: { type: Date, default: Date.now },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

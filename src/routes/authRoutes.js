@@ -19,7 +19,11 @@ const loginLimiter = rateLimit({
 router.post(
   "/login",
   loginLimiter,
-  [body("email").isEmail().withMessage("Valid email required"), body("password").notEmpty().withMessage("Password required")],
+  [
+    body("email").isEmail().withMessage("Valid email required"),
+    body("password").notEmpty().withMessage("Password required"),
+    body("platform").optional().isIn(["web", "mobile"]).withMessage('must be "web" or "mobile"'),
+  ],
   validate,
   login
 );

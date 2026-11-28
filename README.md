@@ -76,8 +76,10 @@ cookie. Everything else is public.
 | **Social links** | `GET /social` · `PUT /social` 🔒 · `POST /social/primary` 🔒 · `PUT/DELETE /social/primary/:id` 🔒 · `POST /social/footer` 🔒 · `PUT/DELETE /social/footer/:id` 🔒 |
 | **Footer** | `GET /footer` · `PUT /footer` 🔒 · `POST /footer/jumps` 🔒 · `PUT/DELETE /footer/jumps/:id` 🔒 |
 | **Settings** (admin backgrounds) | `GET /settings` · `PUT /settings/background` 🔒 (multipart `image`, body `target`: `"login"` \| `"home"`) |
+| **Engagement** (Firestore) | `GET /engagement/analytics` 🔒 · `GET /engagement/visitors` 🔒 · `DELETE /engagement/visitors/:id` 🔒 · `GET /engagement/messages` 🔒 · `DELETE /engagement/messages/:email` 🔒 · `DELETE /engagement/messages/:email/message` 🔒 (body `sentAt`) · `POST /engagement/messages/check` (public, no input, any origin) |
+| **Push** (RUDRA app) | `POST /notifications/devices` 🔒 (body `token`, `platform`) · `DELETE /notifications/devices` 🔒 (body `token`) · `POST /notifications/test` 🔒 |
 
-Every response is `{ success: true, data }` or `{ success: false, message }`. List
+Every response is `{ success: true, data }` or `{ success: false, message, code? }`. List
 endpoints return `data: []`; mutation endpoints return the created/updated document
 (subdocument mutations return the whole parent section so the array is always current).
 
@@ -86,14 +88,34 @@ endpoints return `data: []`; mutation endpoints return the created/updated docum
 Single admin account (this is a personal portfolio, not multi-tenant) seeded via
 `npm run seed:admin`. Login returns a JWT both as an httpOnly cookie (`pf_admin_token`,
 what the admin dashboard uses) and in the response body (for tooling/testing). Every
-protected route accepts either.
+protected route accepts either; the `Authorization: Bearer` header wins when both are
+present (native mobile HTTP stacks keep stale cookies around).
 
-## Not in scope here
+**Single active session.** The admin website and the RUDRA mobile app share one session:
+each login (`POST /auth/login`, optional body `platform: "web" | "mobile"`) stores a new
+session id on the Admin and embeds it in the JWT (`sid`). `protect` rejects any token
+whose `sid` isn't the current one, so signing in on one platform signs the other out on
+its next request. Error `code`s let clients react: `SESSION_REPLACED` (signed in
+elsewhere), `SESSION_ENDED` (logged out), `SESSION_INVALID` (token from before sessions
+existed — re-login once), `TOKEN_EXPIRED`, `TOKEN_INVALID`, `NOT_AUTHENTICATED`.
+`POST /auth/logout` revokes server-side (only if that token is still the active session).
 
-Contact-form submissions and visitor analytics stay in **Firebase** (the portfolio
-site's separate, already-working integration) — this backend only owns portfolio
-*content*. `/api/contact` here is the section's labels/email/engagement-type list, not
-the messages people send.
+## Firebase (engagement data + push)
+
+Contact-form submissions and visitor analytics are written to **Firestore** by the
+public portfolio site directly. With `FIREBASE_PROJECT_ID` / `FIREBASE_CLIENT_EMAIL` /
+`FIREBASE_PRIVATE_KEY` set (a service account of that same Firebase project), this API:
+
+- serves them to admin clients via `/api/engagement/*` (same shapes as the admin
+  website's own `/api/firebase/*` routes);
+- sends FCM push notifications to registered RUDRA devices when a new contact message
+  arrives. The portfolio pings `POST /engagement/messages/check` after a submission, and
+  a 60-second watcher re-checks while the process is awake; a watermark in
+  `NotificationState` guarantees each message is pushed once.
+
+Until those env vars are set, the engagement routes return `503 FIREBASE_NOT_CONFIGURED`
+and push is disabled — nothing else is affected. `/api/contact` is the contact
+*section's* labels/email/engagement-type list, not the messages people send.
 
 ## Folder structure
 

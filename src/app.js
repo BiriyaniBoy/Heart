@@ -8,6 +8,7 @@ import rateLimit from "express-rate-limit";
 import routes from "./routes/index.js";
 import { notFound } from "./middleware/notFound.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import { pingNewMessages } from "./controllers/engagementController.js";
 
 const app = express();
 
@@ -22,6 +23,18 @@ app.use(
     crossOriginResourcePolicy: { policy: "cross-origin" },
   })
 );
+// Public "a contact message was just submitted, go look" ping from the
+// portfolio's contact form (in the visitor's browser). Mounted before the
+// origin allow-list on purpose: any origin may call it, it takes no input,
+// and all it can do is make the server check Firestore sooner — so it's
+// open CORS plus its own tight rate limit instead of an allow-list entry.
+app.post(
+  "/api/engagement/messages/check",
+  cors(),
+  rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false }),
+  pingNewMessages
+);
+
 app.use(
   cors({
     origin(origin, callback) {

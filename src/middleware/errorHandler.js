@@ -8,6 +8,9 @@ export function errorHandler(err, req, res, next) {
   let statusCode = err.statusCode || 500;
   let message = err.message || "Internal server error";
   let details;
+  // Only ApiError's own string codes are surfaced — Mongo's numeric
+  // `err.code` (e.g. 11000) is an internal detail, not a client contract.
+  let code = err.name === "ApiError" && typeof err.code === "string" ? err.code : undefined;
 
   if (err.name === "ValidationError" && err.errors) {
     // Mongoose schema validation failure
@@ -26,9 +29,11 @@ export function errorHandler(err, req, res, next) {
   } else if (err.name === "JsonWebTokenError") {
     statusCode = 401;
     message = "Invalid authentication token";
+    code = "TOKEN_INVALID";
   } else if (err.name === "TokenExpiredError") {
     statusCode = 401;
     message = "Session expired, please log in again";
+    code = "TOKEN_EXPIRED";
   } else if (err.name === "MulterError") {
     statusCode = 400;
     message = err.message;
@@ -41,6 +46,7 @@ export function errorHandler(err, req, res, next) {
   res.status(statusCode).json({
     success: false,
     message,
+    ...(code ? { code } : {}),
     ...(details ? { details } : {}),
   });
 }
