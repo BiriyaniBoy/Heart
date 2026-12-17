@@ -8,6 +8,8 @@ router.get("/section", getSection);
 router.put("/section", protect, updateSection);
 
 router.get("/", companies.list);
+// Must be registered before "/:id" or Express would treat "reorder" as an id.
+router.put("/reorder", protect, companies.reorder);
 router.get("/:id", companies.getOne);
 router.post("/", protect, companies.create);
 router.put("/:id", protect, companies.update);

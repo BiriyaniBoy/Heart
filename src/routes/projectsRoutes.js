@@ -19,6 +19,8 @@ router.get("/section", getSection);
 router.put("/section", protect, updateSection);
 
 router.get("/", projects.list);
+// Must be registered before "/:id" or Express would treat "reorder" as an id.
+router.put("/reorder", protect, projects.reorder);
 router.get("/:id", projects.getOne);
 router.post("/", protect, projects.create);
 router.put("/:id", protect, projects.update);
