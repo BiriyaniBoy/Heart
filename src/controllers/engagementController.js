@@ -1,7 +1,9 @@
+import { Timestamp } from "firebase-admin/firestore";
 import { getDb, describeFirebaseConfig } from "../config/firebaseAdmin.js";
-import { buildAnalytics } from "../utils/analyticsAggregate.js";
+import { loadAnalytics, deleteVisitorWithAggregates } from "../utils/viewAggregates.js";
 import { ApiError } from "../utils/ApiError.js";
 import { checkForNewMessages } from "../services/messageNotifier.js";
+import { meterFirestore, queryReads } from "../services/firestoreUsage.js";
 
 /**
  * Visitor analytics + contact messages, read from the portfolio's Firestore.
@@ -22,6 +24,7 @@ export async function firebaseHealth(req, res) {
   const started = Date.now();
   try {
     await getDb().collection("stats").doc("summary").get();
+    meterFirestore({ reads: 1 });
     res.json({ success: true, data: { ...config, firestore: "ok", ms: Date.now() - started } });
   } catch (err) {
     const message = String(err?.message || "Unknown error").replace(/[\w.+-]+@[\w.-]+\.\w+/g, "[email]");
@@ -37,38 +40,77 @@ export async function firebaseHealth(req, res) {
 /** Firestore Timestamps don't serialize usefully as JSON — normalize to ISO. */
 const iso = (ts) => ts?.toDate?.().toISOString() ?? null;
 
+/**
+ * From stats/summary's pre-aggregated totals — one read, however many
+ * visitors there are (see utils/viewAggregates.js).
+ */
 export async function getAnalytics(req, res) {
-  const db = getDb();
-  const [summarySnap, visitorsSnap] = await Promise.all([
-    db.collection("stats").doc("summary").get(),
-    db.collection("visitors").get(),
-  ]);
-
-  const statsSummary = summarySnap.exists ? summarySnap.data() : null;
-  const visitors = visitorsSnap.docs.map((d) => d.data());
-
-  res.json({ success: true, data: buildAnalytics({ statsSummary, visitors }) });
+  const { data, reads, writes } = await loadAnalytics(getDb());
+  meterFirestore({ reads, writes });
+  res.json({ success: true, data });
 }
 
+const MAX_VISITORS_PAGE = 100;
+
+/** Exact position in "most recently seen" order: "<seconds>_<nanoseconds>" of lastSeen. */
+const toCursor = (ts) => (ts ? `${ts.seconds}_${ts.nanoseconds}` : null);
+function fromCursor(cursor) {
+  const m = /^(\d+)_(\d+)$/.exec(cursor || "");
+  return m ? new Timestamp(Number(m[1]), Number(m[2])) : null;
+}
+
+const serializeVisitor = (d) => {
+  const data = d.data();
+  return { id: d.id, ...data, firstSeen: iso(data.firstSeen), lastSeen: iso(data.lastSeen) };
+};
+
+/**
+ * `?limit=N` returns one page, most recently seen first: `{ visitors,
+ * nextCursor, total }` — send `nextCursor` back as `?after=` for the next
+ * page. A page costs one Firestore read per visitor on it (the first page
+ * one more, for the total) instead of one per visitor in the collection.
+ * Without `limit`, every visitor as a plain array, as before.
+ */
 export async function listVisitors(req, res) {
+  const limit = Math.min(MAX_VISITORS_PAGE, Math.max(0, Number(req.query.limit) || 0));
+  if (limit) {
+    const db = getDb();
+    const after = fromCursor(req.query.after);
+    let query = db.collection("visitors").orderBy("lastSeen", "desc");
+    if (after) query = query.startAfter(after);
+    const [snap, countSnap] = await Promise.all([query.limit(limit).get(), after ? null : db.collection("visitors").count().get()]);
+    meterFirestore({ reads: queryReads(snap) + (countSnap ? 1 : 0) });
+
+    return res.json({
+      success: true,
+      data: {
+        visitors: snap.docs.map(serializeVisitor),
+        nextCursor: snap.size === limit ? toCursor(snap.docs.at(-1)?.get("lastSeen")) : null,
+        total: countSnap ? countSnap.data().count : null,
+      },
+    });
+  }
+
   const snap = await getDb().collection("visitors").get();
+  meterFirestore({ reads: queryReads(snap) });
   const visitors = snap.docs
-    .map((d) => {
-      const data = d.data();
-      return { id: d.id, ...data, firstSeen: iso(data.firstSeen), lastSeen: iso(data.lastSeen) };
-    })
+    .map(serializeVisitor)
     .sort((a, b) => new Date(b.lastSeen || 0) - new Date(a.lastSeen || 0));
 
   res.json({ success: true, data: visitors });
 }
 
+/** Deletes a visitor and takes their views back out of the analytics totals. */
 export async function deleteVisitor(req, res) {
-  await getDb().collection("visitors").doc(req.params.id).delete();
+  const { found, ...counts } = await deleteVisitorWithAggregates(getDb(), req.params.id);
+  meterFirestore(counts);
+  if (!found) throw new ApiError(404, "Visitor not found");
   res.json({ success: true, data: null });
 }
 
 export async function listMessages(req, res) {
   const snap = await getDb().collection("messages").get();
+  meterFirestore({ reads: queryReads(snap) });
   const threads = snap.docs
     .map((d) => {
       const data = d.data();
@@ -82,6 +124,7 @@ export async function listMessages(req, res) {
 /** Deletes an entire thread (every message from that sender). */
 export async function deleteThread(req, res) {
   await getDb().collection("messages").doc(req.params.email).delete();
+  meterFirestore({ deletes: 1 });
   res.json({ success: true, data: null });
 }
 
@@ -96,13 +139,16 @@ export async function deleteMessage(req, res) {
 
   const ref = getDb().collection("messages").doc(req.params.email);
   const snap = await ref.get();
+  meterFirestore({ reads: 1 });
   if (!snap.exists) throw new ApiError(404, "Thread not found");
 
   const remaining = (snap.data().messages || []).filter((m) => m.sentAt !== sentAt);
   if (remaining.length === 0) {
     await ref.delete();
+    meterFirestore({ deletes: 1 });
   } else {
     await ref.update({ messages: remaining, messageCount: remaining.length });
+    meterFirestore({ writes: 1 });
   }
 
   res.json({ success: true, data: null });

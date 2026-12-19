@@ -1,6 +1,7 @@
 import { getDb, isFirebaseConfigured } from "../config/firebaseAdmin.js";
 import { NotificationState } from "../models/NotificationState.js";
 import { sendToAllDevices, CHANNELS } from "./pushService.js";
+import { meterFirestore, queryReads } from "./firestoreUsage.js";
 
 /** On the very first run there's no watermark yet — look back this far instead of notifying all history. */
 const INITIAL_LOOKBACK_MS = 10 * 60 * 1000;
@@ -49,6 +50,7 @@ async function runCheck() {
     .orderBy("lastMessageAt", "asc")
     .limit(50)
     .get();
+  meterFirestore({ reads: queryReads(snap) });
 
   if (snap.empty) return { threads: 0 };
 
@@ -106,11 +108,14 @@ async function runCheck() {
 }
 
 /**
- * Background safety net: while the API process is awake, poll every minute
- * so a message whose "check" ping was lost still gets notified. (The public
- * site's ping is what wakes a sleeping free-tier instance.)
+ * Background safety net: while the API process is awake, check every 10
+ * minutes so a message whose "check" ping was lost still gets notified.
+ * New messages normally notify instantly — the contact form pings
+ * /api/engagement/messages/check right after sending (which also wakes a
+ * sleeping free-tier instance). Each check is one Firestore read, so this
+ * runs every 10 minutes rather than every minute (144 reads a day, not 1,440).
  */
-export function startMessageWatcher(intervalMs = 60 * 1000) {
+export function startMessageWatcher(intervalMs = 10 * 60 * 1000) {
   if (!isFirebaseConfigured) {
     console.log("[push] Firebase not configured — new-message notifications disabled");
     return null;

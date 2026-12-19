@@ -3,6 +3,7 @@ import app from "./app.js";
 import { connectDB } from "./config/db.js";
 import { startMessageWatcher } from "./services/messageNotifier.js";
 import { describeFirebaseConfig } from "./config/firebaseAdmin.js";
+import { flushFirestoreUsage } from "./services/firestoreUsage.js";
 
 const PORT = process.env.PORT || 5000;
 
@@ -30,7 +31,9 @@ async function start() {
 
   const shutdown = (signal) => {
     console.log(`[server] ${signal} received, shutting down`);
-    server.close(() => process.exit(0));
+    // Save the Firestore usage counted since the last flush (capped so shutdown can't hang).
+    const flushed = Promise.race([flushFirestoreUsage(), new Promise((r) => setTimeout(r, 5000))]);
+    server.close(() => flushed.finally(() => process.exit(0)));
   };
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
