@@ -59,35 +59,63 @@ export async function loadAnalytics(db) {
   }
 }
 
-/**
- * Deletes a visitor and takes their views back out of the per-day and
- * breakdown totals (bumping the offset so the totals still check out —
- * `totalViews` stays all-time, as before). `{ reads, writes, deletes, found }`.
- */
-export async function deleteVisitorWithAggregates(db, id) {
-  const ref = db.collection("visitors").doc(id);
-  const snap = await ref.get();
-  if (!snap.exists) return { reads: 1, writes: 0, deletes: 0, found: false };
+/** Firestore allows 500 operations per batch; leave room for the totals update. */
+const BATCH_DELETES = 450;
 
-  const agg = aggregateViews(snap.data().views || []);
-  const batch = db.batch();
-  batch.delete(ref);
-  if (agg.count) {
-    const neg = (n) => FieldValue.increment(-n);
-    const breakdown = {};
-    for (const [group, entries] of Object.entries(agg.viewBreakdown)) {
-      breakdown[group] = Object.fromEntries(Object.entries(entries).map(([k, e]) => [k, { count: neg(e.count) }]));
-    }
-    batch.set(
-      db.doc(SUMMARY),
-      {
-        viewsByDay: Object.fromEntries(Object.entries(agg.viewsByDay).map(([day, n]) => [day, neg(n)])),
-        viewBreakdown: breakdown,
-        aggregates: { offset: FieldValue.increment(agg.count) },
-      },
-      { merge: true }
-    );
+/**
+ * Deletes visitors and takes their views back out of the per-day and
+ * breakdown totals (bumping the offset so the totals still check out —
+ * `totalViews` / `totalUniqueVisitors` stay all-time, as before).
+ *
+ * `{ ids }` deletes those visitors (one read each, to know their views);
+ * `{ all: true }` deletes every visitor (one read per visitor).
+ * Returns `{ reads, writes, deletes, deleted }`.
+ */
+export async function deleteVisitorsWithAggregates(db, { ids, all = false }) {
+  const col = db.collection("visitors");
+  let docs;
+  let reads;
+  if (all) {
+    const snap = await col.get();
+    docs = snap.docs;
+    reads = Math.max(1, snap.size);
+  } else {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return { reads: 0, writes: 0, deletes: 0, deleted: 0 };
+    docs = (await db.getAll(...unique.map((id) => col.doc(id)))).filter((d) => d.exists);
+    reads = unique.length;
   }
-  await batch.commit();
-  return { reads: 1, writes: agg.count ? 1 : 0, deletes: 1, found: true };
+
+  let writes = 0;
+  for (let i = 0; i < docs.length; i += BATCH_DELETES) {
+    const chunk = docs.slice(i, i + BATCH_DELETES);
+    const agg = aggregateViews(chunk.flatMap((d) => d.data().views || []));
+    const batch = db.batch();
+    for (const d of chunk) batch.delete(d.ref);
+    if (agg.count) {
+      const neg = (n) => FieldValue.increment(-n);
+      const breakdown = {};
+      for (const [group, entries] of Object.entries(agg.viewBreakdown)) {
+        breakdown[group] = Object.fromEntries(Object.entries(entries).map(([k, e]) => [k, { count: neg(e.count) }]));
+      }
+      batch.set(
+        db.doc(SUMMARY),
+        {
+          viewsByDay: Object.fromEntries(Object.entries(agg.viewsByDay).map(([day, n]) => [day, neg(n)])),
+          viewBreakdown: breakdown,
+          aggregates: { offset: FieldValue.increment(agg.count) },
+        },
+        { merge: true }
+      );
+      writes++;
+    }
+    await batch.commit();
+  }
+  return { reads, writes, deletes: docs.length, deleted: docs.length };
+}
+
+/** One visitor — `{ reads, writes, deletes, found }`. */
+export async function deleteVisitorWithAggregates(db, id) {
+  const { deleted, ...counts } = await deleteVisitorsWithAggregates(db, { ids: [id] });
+  return { ...counts, found: deleted === 1 };
 }

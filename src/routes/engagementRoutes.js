@@ -6,6 +6,8 @@ import {
   listMessages,
   deleteThread,
   deleteMessage,
+  deleteVisitorsBulk,
+  deleteThreadsBulk,
 } from "../controllers/engagementController.js";
 import { protect } from "../middleware/auth.js";
 
@@ -20,8 +22,10 @@ router.use(protect);
 
 router.get("/analytics", getAnalytics);
 router.get("/visitors", listVisitors);
+router.delete("/visitors", deleteVisitorsBulk);
 router.delete("/visitors/:id", deleteVisitor);
 router.get("/messages", listMessages);
+router.delete("/messages", deleteThreadsBulk);
 router.delete("/messages/:email", deleteThread);
 router.delete("/messages/:email/message", deleteMessage);
 

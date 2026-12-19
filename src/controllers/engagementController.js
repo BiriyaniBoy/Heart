@@ -1,6 +1,7 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { getDb, describeFirebaseConfig } from "../config/firebaseAdmin.js";
-import { loadAnalytics, deleteVisitorWithAggregates } from "../utils/viewAggregates.js";
+import { loadAnalytics, deleteVisitorWithAggregates, deleteVisitorsWithAggregates } from "../utils/viewAggregates.js";
+import { readBulkDeleteBody } from "../utils/bulkDelete.js";
 import { ApiError } from "../utils/ApiError.js";
 import { checkForNewMessages } from "../services/messageNotifier.js";
 import { meterFirestore, queryReads } from "../services/firestoreUsage.js";
@@ -119,6 +120,47 @@ export async function listMessages(req, res) {
     .sort((a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0));
 
   res.json({ success: true, data: threads });
+}
+
+/**
+ * Bulk delete visitors: `{ ids }` or `{ all: true, confirm: "delete" }`.
+ * Permanently removes them from Firestore and takes their views back out of
+ * the analytics totals, like a single delete.
+ */
+export async function deleteVisitorsBulk(req, res) {
+  const target = readBulkDeleteBody(req.body);
+  const { deleted, ...counts } = await deleteVisitorsWithAggregates(getDb(), target);
+  meterFirestore(counts);
+  res.json({ success: true, data: { deleted } });
+}
+
+/** Firestore allows 500 operations per batch. */
+const BATCH_DELETES = 500;
+
+/**
+ * Bulk delete conversations: `{ ids }` (no reads needed) or
+ * `{ all: true, confirm: "delete" }` (reads the ids first, one read each).
+ */
+export async function deleteThreadsBulk(req, res) {
+  const target = readBulkDeleteBody(req.body);
+  const db = getDb();
+  const col = db.collection("messages");
+  let refs;
+  let reads = 0;
+  if (target.all) {
+    const snap = await col.select().get();
+    refs = snap.docs.map((d) => d.ref);
+    reads = queryReads(snap);
+  } else {
+    refs = target.ids.map((id) => col.doc(id));
+  }
+  for (let i = 0; i < refs.length; i += BATCH_DELETES) {
+    const batch = db.batch();
+    for (const ref of refs.slice(i, i + BATCH_DELETES)) batch.delete(ref);
+    await batch.commit();
+  }
+  meterFirestore({ reads, deletes: refs.length });
+  res.json({ success: true, data: { deleted: refs.length } });
 }
 
 /** Deletes an entire thread (every message from that sender). */
