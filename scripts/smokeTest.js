@@ -379,6 +379,16 @@ async function run() {
     const body = await res.json();
     assert(res.status === 503 && body.code === "FIREBASE_NOT_CONFIGURED", "engagement without Firebase creds -> 503 FIREBASE_NOT_CONFIGURED");
 
+    const usage = await fetch(api("/engagement/usage"), { headers: authHeaders });
+    const usageBody = await usage.json();
+    assert(usage.status === 503 && usageBody.code === "FIREBASE_NOT_CONFIGURED", "GET /api/engagement/usage without Firebase creds -> 503");
+
+    const usageUnauth = await fetch(api("/engagement/usage"));
+    assert(usageUnauth.status === 401, "GET /api/engagement/usage without auth -> 401");
+
+    const recent = await fetch(api("/engagement/analytics?recent=5"), { headers: authHeaders });
+    assert(recent.status === 503, "GET /api/engagement/analytics?recent=5 is routed (503 until Firebase is configured)");
+
     const health = await fetch(api("/health/firebase"));
     const healthBody = await health.json();
     assert(

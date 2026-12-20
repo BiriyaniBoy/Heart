@@ -41,13 +41,38 @@ export async function firebaseHealth(req, res) {
 /** Firestore Timestamps don't serialize usefully as JSON — normalize to ISO. */
 const iso = (ts) => ts?.toDate?.().toISOString() ?? null;
 
+const MAX_RECENT = 20;
+
+/** The few fields a "recent visitors" list needs — not the full views history. */
+function slimVisitor(doc) {
+  const v = doc.data();
+  return {
+    id: doc.id,
+    lastDeviceType: v.lastDeviceType ?? null,
+    lastOs: v.lastOs ?? null,
+    lastBrowser: v.lastBrowser ?? null,
+    viewCount: v.viewCount ?? v.views?.length ?? 0,
+    lastSeen: iso(v.lastSeen),
+  };
+}
+
 /**
  * From stats/summary's pre-aggregated totals — one read, however many
- * visitors there are (see utils/viewAggregates.js).
+ * visitors there are (see utils/viewAggregates.js). `?recent=N` (up to 20)
+ * also returns the N most recently seen visitors (N more reads), same as
+ * the admin website's dashboard.
  */
 export async function getAnalytics(req, res) {
-  const { data, reads, writes } = await loadAnalytics(getDb());
-  meterFirestore({ reads, writes });
+  const db = getDb();
+  const recent = Math.min(MAX_RECENT, Math.max(0, Number(req.query.recent) || 0));
+  const [analytics, recentSnap] = await Promise.all([
+    loadAnalytics(db),
+    recent ? db.collection("visitors").orderBy("lastSeen", "desc").limit(recent).get() : null,
+  ]);
+  meterFirestore({ reads: analytics.reads + (recentSnap ? queryReads(recentSnap) : 0), writes: analytics.writes });
+
+  const data = analytics.data;
+  if (recentSnap) data.recentVisitors = recentSnap.docs.map(slimVisitor);
   res.json({ success: true, data });
 }
 

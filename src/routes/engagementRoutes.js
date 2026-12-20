@@ -9,6 +9,7 @@ import {
   deleteVisitorsBulk,
   deleteThreadsBulk,
 } from "../controllers/engagementController.js";
+import { getUsage } from "../controllers/usageController.js";
 import { protect } from "../middleware/auth.js";
 
 /**
@@ -21,6 +22,7 @@ const router = Router();
 router.use(protect);
 
 router.get("/analytics", getAnalytics);
+router.get("/usage", getUsage);
 router.get("/visitors", listVisitors);
 router.delete("/visitors", deleteVisitorsBulk);
 router.delete("/visitors/:id", deleteVisitor);

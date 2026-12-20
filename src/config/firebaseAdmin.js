@@ -74,3 +74,18 @@ function getAdminApp() {
 
 export const getDb = () => getFirestore(getAdminApp());
 export const getFcm = () => getMessaging(getAdminApp());
+
+/**
+ * The service account behind the Admin SDK, for calling other Google Cloud
+ * APIs (Cloud Monitoring, for Firestore usage) with the same identity —
+ * same helper as the admin website's. What the token may read is decided by
+ * the service account's IAM roles.
+ */
+export function getServiceAccountInfo() {
+  const app = getAdminApp();
+  return {
+    projectId,
+    clientEmail,
+    getAccessToken: async () => (await app.options.credential.getAccessToken()).access_token,
+  };
+}
